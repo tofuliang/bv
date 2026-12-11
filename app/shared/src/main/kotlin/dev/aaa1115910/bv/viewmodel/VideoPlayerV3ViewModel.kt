@@ -74,11 +74,16 @@ class VideoPlayerV3ViewModel(
     private val videoPlayRepository: VideoPlayRepository
 ) : ViewModel(), SponsorBlockManager {
     private val logger = KotlinLogging.logger { }
+    private val subtitleClient = HttpClient(OkHttp)
 
     // User preferences for SponsorBlock actions
     // Initialized in init block or when settings are loaded/changed
     var sponsorBlockUserActions: Map<String, SponsorBlockActionType> by mutableStateOf(emptyMap())
         private set
+
+    // Defer skip decisions until the persisted setting has emitted its first value.
+    @Volatile
+    private var isSponsorBlockEnabled: Boolean? = null
 
     var videoPlayer: AbstractVideoPlayer? by mutableStateOf(null)
     var danmakuPlayer: DanmakuPlayer? by mutableStateOf(null)
@@ -121,6 +126,8 @@ class VideoPlayerV3ViewModel(
     private var isCurrentlyAutoSeeking = false
     private var skipToastJob: kotlinx.coroutines.Job? = null
     private var resultToastJob: kotlinx.coroutines.Job? = null
+    private var loadVideoJob: kotlinx.coroutines.Job? = null
+    private var subtitleJob: kotlinx.coroutines.Job? = null
     private var currentSkipJobSegmentUuid: String? =
         null // Track which segment the current job is for
     private val userCancelledSegmentUuids =
@@ -130,6 +137,9 @@ class VideoPlayerV3ViewModel(
 
     init {
         loadSponsorBlockUserPreferences()
+        viewModelScope.launch {
+            Prefs.enableSponsorBlockFlow.collect { isSponsorBlockEnabled = it }
+        }
     }
 
     private fun loadSponsorBlockUserPreferences() {
@@ -185,8 +195,8 @@ class VideoPlayerV3ViewModel(
         durationMillis: Long,
         isPlaying: Boolean
     ) {
-        if (!isPlaying || !Prefs.enableSponsorBlock || isCurrentlyAutoSeeking || isUserDraggingSeekBar || sponsorBlockSegments.isEmpty() || durationMillis <= 0) {
-            // logger.fInfo { "SponsorBlock: AutoSkip check skipped (isPlaying=$isPlaying, enabled=${Prefs.enableSponsorBlock}, isAutoSeeking=$isCurrentlyAutoSeeking, isUserDragging=$isUserDraggingSeekBar, segments=${sponsorBlockSegments.size}, duration=$durationMillis)" }
+        if (!isPlaying || isSponsorBlockEnabled != true || isCurrentlyAutoSeeking || isUserDraggingSeekBar || sponsorBlockSegments.isEmpty() || durationMillis <= 0) {
+            // logger.fInfo { "SponsorBlock: AutoSkip check skipped (isPlaying=$isPlaying, enabled=$isSponsorBlockEnabled, isAutoSeeking=$isCurrentlyAutoSeeking, isUserDragging=$isUserDraggingSeekBar, segments=${sponsorBlockSegments.size}, duration=$durationMillis)" }
             return
         }
 
@@ -254,7 +264,7 @@ class VideoPlayerV3ViewModel(
      */
     private fun checkAndShowManualSkipToast(currentPositionMillis: Long) {
         // Don't show manual skip toast if SponsorBlock is disabled
-        if (!Prefs.enableSponsorBlock) {
+        if (isSponsorBlockEnabled != true) {
             return
         }
 
@@ -621,7 +631,9 @@ class VideoPlayerV3ViewModel(
         currentEpid = epid ?: 0
         epid?.let { this.epid = it }
         seasonId?.let { this.seasonId = it }
-        viewModelScope.launch(Dispatchers.Default) {
+        loadVideoJob?.cancel()
+        subtitleJob?.cancel()
+        loadVideoJob = viewModelScope.launch(Dispatchers.Default) {
             addLogs("加载视频中")
             releaseDanmakuPlayer()
             initDanmakuPlayer()
@@ -773,6 +785,7 @@ class VideoPlayerV3ViewModel(
             playQuality(qn = currentQuality.code, codec = currentVideoCodec)
 
         }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             addLogs("加载视频地址失败：${it.localizedMessage}")
             errorMessage = it.localizedMessage ?: "Unknown error"
             loadState = RequestState.Failed
@@ -915,6 +928,7 @@ class VideoPlayerV3ViewModel(
             danmakuData.swapListWithMainContext(danmakuItemDataList)
             danmakuPlayer?.updateData(danmakuData)
         }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             addLogs("加载弹幕失败：${it.localizedMessage}")
             logger.fWarn { "Load danmaku filed: ${it.stackTraceToString()}" }
         }.onSuccess {
@@ -952,6 +966,7 @@ class VideoPlayerV3ViewModel(
             addLogs("获取到 ${subtitleData.size} 条字幕: ${subtitleData.map { it.langDoc }}")
             logger.fInfo { "Update subtitle size: ${subtitleData.size}" }
         }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             addLogs("获取字幕失败：${it.localizedMessage}")
             logger.fWarn { "Update subtitle failed: ${it.stackTraceToString()}" }
         }
@@ -967,6 +982,7 @@ class VideoPlayerV3ViewModel(
                     ?: throw IllegalStateException("No available subtitle")
             )
         }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             logger.error { "Load first subtitle failed: ${it.stackTraceToString()}" }
         }
     }
@@ -1014,12 +1030,14 @@ class VideoPlayerV3ViewModel(
         }.onSuccess {
             logger.info { "Send heartbeat success" }
         }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             logger.warn { "Send heartbeat failed: ${it.stackTraceToString()}" }
         }
     }
 
     fun loadSubtitle(id: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
+        subtitleJob?.cancel()
+        subtitleJob = viewModelScope.launch(Dispatchers.IO) {
             if (id == -1L) {
                 withContext(Dispatchers.Main) {
                     currentSubtitleData.clear()
@@ -1032,14 +1050,14 @@ class VideoPlayerV3ViewModel(
                 val subtitle = availableSubtitle.find { it.id == id } ?: return@runCatching
                 subtitleName = subtitle.langDoc
                 logger.info { "Subtitle url: ${subtitle.url}" }
-                val client = HttpClient(OkHttp)
-                val responseText = client.get(subtitle.url).bodyAsText()
+                val responseText = subtitleClient.get(subtitle.url).bodyAsText()
                 val subtitleData = SubtitleParser.fromBccString(responseText)
                 withContext(Dispatchers.Main) {
                     currentSubtitleId = id
                     currentSubtitleData.swapList(subtitleData)
                 }
             }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
                 logger.fInfo { "Load subtitle failed: ${it.stackTraceToString()}" }
                 addLogs("加载字幕 $subtitleName 失败: ${it.localizedMessage}")
             }.onSuccess {
@@ -1094,6 +1112,7 @@ class VideoPlayerV3ViewModel(
             danmakuMasks.swapListWithMainContext(masks)
             logger.fInfo { "Load danmaku mask size: ${danmakuMasks.size}" }
         }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             logger.fWarn { "Load danmaku mask failed: ${it.stackTraceToString()}" }
         }
     }
@@ -1109,6 +1128,7 @@ class VideoPlayerV3ViewModel(
             withContext(Dispatchers.Main) { this@VideoPlayerV3ViewModel.videoShot = videoShot }
             logger.fInfo { "Load video shot success" }
         }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             logger.fWarn { "Load video shot failed: ${it.stackTraceToString()}" }
         }
     }
@@ -1218,6 +1238,7 @@ class VideoPlayerV3ViewModel(
                     // logger.fInfo { "SponsorBlock: API returned empty segments list" }
                 }
             }.onFailure { exception ->
+                if (exception is kotlinx.coroutines.CancellationException) throw exception
                 val errorMsg =
                     "SponsorBlock: 获取数据失败 - ${exception.localizedMessage ?: exception.message ?: "未知错误"}"
                 addLogs(errorMsg)
@@ -1226,5 +1247,12 @@ class VideoPlayerV3ViewModel(
             }
             isFetchingSponsorBlockData = false
         }
+    }
+
+    override fun onCleared() {
+        loadVideoJob?.cancel()
+        subtitleJob?.cancel()
+        subtitleClient.close()
+        super.onCleared()
     }
 }

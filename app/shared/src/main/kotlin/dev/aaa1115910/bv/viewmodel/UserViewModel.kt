@@ -46,16 +46,19 @@ class UserViewModel(
             userRepository.reloadAvatar()
 
             runCatching {
+                val uid = Prefs.uid
                 val data = BiliHttpApi.getUserSelfInfo(sessData = Prefs.sessData).getResponseData()
                 withContext(Dispatchers.Main) { responseData = data }
                 logger.fInfo { "Update user info success" }
                 shouldUpdateInfo = false
                 userRepository.username = responseData!!.name
                 userRepository.avatar = responseData!!.face
-                Prefs.upperList = userApiRepository.getFollowedUsers(
-                    mid = Prefs.uid,
+                val follows = userApiRepository.getFollowedUsers(
+                    mid = uid,
                     preferApiType = Prefs.apiType
-                ).map { user -> user.name }
+                )
+                // A late response from the previous account must not overwrite the new list.
+                if (Prefs.uid == uid) Prefs.upperList = follows.map { user -> user.name }
             }.onFailure {
                 when (it) {
                     is AuthFailureException -> {

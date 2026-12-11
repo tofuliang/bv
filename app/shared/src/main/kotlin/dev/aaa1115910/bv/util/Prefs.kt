@@ -158,6 +158,10 @@ object Prefs {
             dsm.editPreference(PrefKeys.prefDefaultUpperListKey, value.joinToString(","))
         }
 
+    val upperListFlow: Flow<List<String>>
+        get() = dsm.getPreferenceFlow(PrefKeys.prefDefaultUpperListRequest)
+            .transform { raw -> emit(if (raw == "") emptyList() else raw.split(",")) }
+
     var defaultDanmakuArea: Float
         get() = runBlocking {
             dsm.getPreferenceFlow(PrefKeys.prefDefaultDanmakuAreaRequest).first()
@@ -343,6 +347,17 @@ object Prefs {
         }
         set(value) = runBlocking { dsm.editPreference(PrefKeys.prefEnableSponsorBlockKey, value) }
 
+    val enableSponsorBlockFlow: Flow<Boolean>
+        get() = dsm.getPreferenceFlow(PrefKeys.prefEnableSponsorBlockRequest)
+
+    var sponsorBlockCustomServers: String
+        get() = runBlocking {
+            dsm.getPreferenceFlow(PrefKeys.prefSponsorBlockCustomServersRequest).first()
+        }
+        set(value) = runBlocking {
+            dsm.editPreference(PrefKeys.prefSponsorBlockCustomServersKey, value)
+        }
+
     var sponsorBlockUserActions: Map<String, SponsorBlockActionType>
         get() = runCatching {
             val jsonString = runBlocking {
@@ -427,6 +442,7 @@ object PrefKeys {
     val prefEnableSponsorBlockKey = booleanPreferencesKey("enable_sponsor_block")
     val prefSponsorBlockUserActionsKey = stringPreferencesKey("sb_user_actions")
     val prefSponsorBlockUserColorsKey = stringPreferencesKey("sb_user_colors")
+    val prefSponsorBlockCustomServersKey = stringPreferencesKey("sb_custom_servers")
 
     val prefIsLoginRequest = PreferenceRequest(prefIsLoginKey, false)
     val prefUidRequest = PreferenceRequest(prefUidKey, 0)
@@ -494,5 +510,8 @@ object PrefKeys {
     val prefSponsorBlockUserColorsRequest = PreferenceRequest(
         prefSponsorBlockUserColorsKey,
         Json.encodeToString(SponsorBlockColors.DefaultCategoryColorsHex)
+    )
+    val prefSponsorBlockCustomServersRequest = PreferenceRequest(
+        prefSponsorBlockCustomServersKey, ""
     )
 }

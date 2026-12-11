@@ -25,6 +25,8 @@ import kotlinx.coroutines.withContext
 import org.koin.core.annotation.Single
 import kotlin.math.ceil
 
+private const val FOLLOW_PAGE_WINDOW_SIZE = 4
+
 @Single
 class UserRepository(
     private val authRepository: AuthRepository,
@@ -320,16 +322,18 @@ class UserRepository(
                 val pageCount = ceil((userCount.toFloat() / 50)).toInt()
                 result.addAll(firstResponse.list.map { FollowedUser.fromHttpFollowedUser(it) })
                 withContext(Dispatchers.IO) {
-                    (2..pageCount).map { pageNumber ->
-                        async {
-                            BiliHttpApi.getUserFollow(
-                                mid = mid,
-                                pageNumber = pageNumber,
-                                sessData = authRepository.sessionData!!
-                            ).getResponseData()
+                    for (pageStart in 2..pageCount step FOLLOW_PAGE_WINDOW_SIZE) {
+                        (pageStart..minOf(pageCount, pageStart + FOLLOW_PAGE_WINDOW_SIZE - 1)).map { pageNumber ->
+                            async {
+                                BiliHttpApi.getUserFollow(
+                                    mid = mid,
+                                    pageNumber = pageNumber,
+                                    sessData = authRepository.sessionData!!
+                                ).getResponseData()
+                            }
+                        }.awaitAll().forEach { userFollowData ->
+                            result.addAll(userFollowData.list.map { FollowedUser.fromHttpFollowedUser(it) })
                         }
-                    }.awaitAll().forEach { userFollowData ->
-                        result.addAll(userFollowData.list.map { FollowedUser.fromHttpFollowedUser(it) })
                     }
                 }
                 result
@@ -345,16 +349,18 @@ class UserRepository(
                 val pageCount = ceil((userCount.toFloat() / 50)).toInt()
                 result.addAll(firstResponse.list.map { FollowedUser.fromHttpFollowedUser(it) })
                 withContext(Dispatchers.IO) {
-                    (2..pageCount).map { pageNumber ->
-                        async {
-                            BiliHttpApi.getUserFollow(
-                                mid = mid,
-                                pageNumber = pageNumber,
-                                accessKey = authRepository.accessToken!!
-                            ).getResponseData()
+                    for (pageStart in 2..pageCount step FOLLOW_PAGE_WINDOW_SIZE) {
+                        (pageStart..minOf(pageCount, pageStart + FOLLOW_PAGE_WINDOW_SIZE - 1)).map { pageNumber ->
+                            async {
+                                BiliHttpApi.getUserFollow(
+                                    mid = mid,
+                                    pageNumber = pageNumber,
+                                    accessKey = authRepository.accessToken!!
+                                ).getResponseData()
+                            }
+                        }.awaitAll().forEach { userFollowData ->
+                            result.addAll(userFollowData.list.map { FollowedUser.fromHttpFollowedUser(it) })
                         }
-                    }.awaitAll().forEach { userFollowData ->
-                        result.addAll(userFollowData.list.map { FollowedUser.fromHttpFollowedUser(it) })
                     }
                 }
                 result

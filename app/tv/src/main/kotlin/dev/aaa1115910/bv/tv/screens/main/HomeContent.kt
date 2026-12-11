@@ -89,9 +89,6 @@ fun HomeContent(
         scope.launch(Dispatchers.IO) {
             dynamicViewModel.loadMoreVideo()
         }
-        scope.launch(Dispatchers.IO) {
-            userViewModel.updateUserInfo()
-        }
     }
 
     //监听登录变化
@@ -149,10 +146,8 @@ fun HomeContent(
                 onClick = { nav ->
                     when (nav) {
                         HomeTopNavItem.Recommend -> {
-                            logger.fInfo { "clear recommend data" }
-                            recommendViewModel.clearData()
                             logger.fInfo { "reload recommend data" }
-                            scope.launch(Dispatchers.IO) { recommendViewModel.loadMore() }
+                            scope.launch(Dispatchers.IO) { recommendViewModel.refresh() }
                         }
 
                         HomeTopNavItem.Popular -> {

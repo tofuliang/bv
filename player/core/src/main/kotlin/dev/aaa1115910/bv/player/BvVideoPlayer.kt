@@ -42,6 +42,14 @@ fun BvVideoPlayer(
                         useController = false
                     }
                     videoPlayerView!!
+                },
+                update = {
+                    if (it.player !== videoPlayer.mPlayer) {
+                        it.player = videoPlayer.mPlayer
+                    }
+                },
+                onRelease = {
+                    it.player = null
                 }
             )
         }

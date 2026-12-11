@@ -20,6 +20,7 @@ import dev.aaa1115910.bv.dao.AppDatabase
 import dev.aaa1115910.bv.entity.AuthData
 import dev.aaa1115910.bv.entity.db.UserDB
 import dev.aaa1115910.bv.network.HttpServer
+import dev.aaa1115910.bv.network.api.SponsorBlockServerRepository
 import dev.aaa1115910.bv.util.BlacklistUtil
 import dev.aaa1115910.bv.util.FirebaseUtil
 import dev.aaa1115910.bv.util.LogCatcherUtil
@@ -69,6 +70,7 @@ class BVApp : Application() {
         initApiConfig()
         initRepository()
         initProxy()
+        SponsorBlockServerRepository.refreshAsync(this)
         instance = this
         updateMigration()
         HttpServer.startServer()

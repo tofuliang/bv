@@ -49,29 +49,23 @@ fun VideoShot(
     val logger = KotlinLogging.logger {}
 
     var bitmap by remember { mutableStateOf(ImageBitmap(1, 1)) }
-    var screenWidth by remember { mutableStateOf(0.dp) }
-    var coercedImageOffset by remember { mutableStateOf(0.dp) }
     var imageWidth by remember { mutableStateOf(0.dp) }
 
-    LaunchedEffect(position, imageWidth) {
+    val frameSecond = position.toInt() / 1000
+    LaunchedEffect(videoShot, frameSecond) {
         logger.fInfo { "update progress preview image at $position" }
         if (!view.isInEditMode) {
-            bitmap = videoShot.getImage(position.toInt() / 1000).asImageBitmap()
+            bitmap = videoShot.getImage(frameSecond).asImageBitmap()
         }
-        val baseOffset = -imageWidth / 2
-        val imageOffset = baseOffset + screenWidth * (position.toFloat() / duration.toFloat())
-        coercedImageOffset =
-            imageOffset.coerceIn(0.dp + coercedOffset, screenWidth - imageWidth - coercedOffset)
     }
 
-//    if (view.isInEditMode) {
-//        Text("offset: ${coercedImageOffset.value}")
-//        Text("image width: ${imageWidth.value}")
-//    }
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth()
     ) {
-        screenWidth = this.maxWidth
+        val baseOffset = -imageWidth / 2
+        val imageOffset = baseOffset + maxWidth * (position.toFloat() / duration.toFloat())
+        val coercedImageOffset =
+            imageOffset.coerceIn(0.dp + coercedOffset, maxWidth - imageWidth - coercedOffset)
         VideoShotImage(
             modifier = Modifier
                 .offset(x = coercedImageOffset)

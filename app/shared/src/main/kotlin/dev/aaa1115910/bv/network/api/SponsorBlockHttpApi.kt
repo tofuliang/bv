@@ -5,16 +5,17 @@ import dev.aaa1115910.bv.player.entity.sponsorblock.SegmentItem
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.ClientRequestException
-import io.ktor.client.plugins.ServerResponseException
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import java.security.cert.X509Certificate
@@ -23,9 +24,11 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 object SponsorBlockHttpApi {
-    private const val BASE_URL = "https://bsbsb.top/api/"
     private const val EXT_VERSION = BuildConfig.VERSION_NAME
     private const val ORIGIN = BuildConfig.APPLICATION_ID
+    private const val CONNECT_TIMEOUT_MILLIS = 5_000L
+    private const val REQUEST_TIMEOUT_MILLIS = 8_000L
+    private const val SKIP_SEGMENTS_PATH = "/api/skipSegments"
 
     /**
      * 创建 OkHttpClient，处理 SSL 证书问题
@@ -66,17 +69,16 @@ object SponsorBlockHttpApi {
         engine {
             preconfigured = createSecureOkHttpClient()
         }
-        defaultRequest {
-            url(BASE_URL)
-            header("Origin", ORIGIN)
-            header("X-Ext-Version", EXT_VERSION)
-        }
         install(ContentNegotiation) {
             json(Json {
                 ignoreUnknownKeys = true
                 coerceInputValues = true
                 isLenient = true
             })
+        }
+        install(HttpTimeout) {
+            connectTimeoutMillis = CONNECT_TIMEOUT_MILLIS
+            requestTimeoutMillis = REQUEST_TIMEOUT_MILLIS
         }
     }
 
@@ -85,8 +87,25 @@ object SponsorBlockHttpApi {
         cid: Long,
         categories: List<String>? = null,
     ): Result<List<SegmentItem>> {
+        val servers = withContext(Dispatchers.IO) {
+            SponsorBlockServerRepository.refreshAsync()
+            SponsorBlockServerRepository.currentServers()
+        }
+        return SponsorBlockServerCatalog.selectFirstNonEmpty(servers) { server ->
+            requestSkipSegments(server, videoID, cid, categories)
+        }
+    }
+
+    private suspend fun requestSkipSegments(
+        server: String,
+        videoID: String,
+        cid: Long,
+        categories: List<String>?,
+    ): Result<List<SegmentItem>> {
         return try {
-            val response = client.get("skipSegments") {
+            val response = client.get("$server$SKIP_SEGMENTS_PATH") {
+                header("Origin", ORIGIN)
+                header("X-Ext-Version", EXT_VERSION)
                 parameter("videoID", videoID)
                 parameter("cid", cid)
                 categories?.forEach { category ->
@@ -98,37 +117,16 @@ object SponsorBlockHttpApi {
                 HttpStatusCode.NotFound -> Result.success(emptyList()) // 404 is a valid "no data" response
                 else -> {
                     val errorMsg =
-                        "SponsorBlock API Error: ${response.status} - ${response.bodyAsText()}"
+                        "SponsorBlock API Error ($server): ${response.status} - ${response.bodyAsText()}"
                     println(errorMsg)
                     Result.failure(Exception(errorMsg))
                 }
             }
-        } catch (e: ClientRequestException) {
-            // Handle specific Ktor client exceptions, e.g. 4xx/5xx that cause exceptions before body is read
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             val errorMsg =
-                "SponsorBlock API ClientRequestException: ${e.response.status} - ${e.message}"
-            println(errorMsg)
-            Result.failure(Exception(errorMsg, e))
-        } catch (e: ServerResponseException) {
-            val errorMsg =
-                "SponsorBlock API ServerResponseException: ${e.response.status} - ${e.message}"
-            println(errorMsg)
-            Result.failure(Exception(errorMsg, e))
-        } catch (e: kotlinx.serialization.SerializationException) {
-            val errorMsg = "SponsorBlock API SerializationException: ${e.message}"
-            println(errorMsg)
-            Result.failure(Exception(errorMsg, e))
-        } catch (e: javax.net.ssl.SSLException) {
-            // SSL 错误时返回空列表，不阻塞应用
-            println("SSL certificate error (ignored): ${e.message}")
-            Result.success(emptyList())
-        } catch (e: java.security.cert.CertificateException) {
-            // 证书验证错误时返回空列表，不阻塞应用
-            println("Certificate validation error (ignored): ${e.message}")
-            Result.success(emptyList())
-        } catch (e: Exception) { // Catch-all for other exceptions like network issues
-            val errorMsg =
-                "Error fetching skip segments: ${e.javaClass.simpleName} - ${e.localizedMessage}"
+                "Error fetching skip segments from $server: ${e.javaClass.simpleName} - ${e.localizedMessage}"
             println(errorMsg)
             Result.failure(Exception(errorMsg, e))
         }

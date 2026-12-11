@@ -27,6 +27,9 @@ class ExoMediaPlayer(
     var mPlayer: ExoPlayer? = null
     protected var mMediaSource: MediaSource? = null
 
+    @Volatile
+    var isReleased: Boolean = false
+
     @OptIn(UnstableApi::class)
     private val dataSourceFactory =
         OkHttpDataSource.Factory(OkHttpUtil.generateCustomSslOkHttpClient(context)).apply {
@@ -40,6 +43,7 @@ class ExoMediaPlayer(
 
     @OptIn(UnstableApi::class)
     override fun initPlayer() {
+        isReleased = false
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setExtensionRendererMode(
                 when (options.enableFfmpegAudioRenderer) {
@@ -69,6 +73,7 @@ class ExoMediaPlayer(
 
     @OptIn(UnstableApi::class)
     override fun playUrl(videoUrl: String?, audioUrl: String?) {
+        if (isReleased) return
         val videoMediaSource = videoUrl?.let {
             ProgressiveMediaSource.Factory(dataSourceFactory)
                 .createMediaSource(MediaItem.fromUri(it))
@@ -84,11 +89,14 @@ class ExoMediaPlayer(
 
     @OptIn(UnstableApi::class)
     override fun prepare() {
-        mPlayer?.setMediaSource(mMediaSource!!)
+        if (isReleased) return
+        val mediaSource = mMediaSource ?: return
+        mPlayer?.setMediaSource(mediaSource)
         mPlayer?.prepare()
     }
 
     override fun start() {
+        if (isReleased) return
         mPlayer?.play()
     }
 
@@ -108,11 +116,22 @@ class ExoMediaPlayer(
         get() = mPlayer?.isPlaying == true
 
     override fun seekTo(time: Long) {
+        if (isReleased) return
         mPlayer?.seekTo(time)
     }
 
     override fun release() {
-        mPlayer?.release()
+        if (isReleased) return
+        isReleased = true
+        try {
+            mPlayer?.clearVideoSurface()
+        } catch (_: Exception) {
+        }
+        try {
+            mPlayer?.release()
+        } catch (_: Exception) {
+        }
+        mPlayer = null
     }
 
     override val currentPosition: Long
@@ -123,12 +142,14 @@ class ExoMediaPlayer(
         get() = mPlayer?.bufferedPercentage ?: 0
 
     override fun setOptions() {
+        if (isReleased) return
         mPlayer?.playWhenReady = true
     }
 
     override var speed: Float
         get() = mPlayer?.playbackParameters?.speed ?: 1f
         set(value) {
+            if (isReleased) return
             mPlayer?.setPlaybackSpeed(value)
         }
     override val tcpSpeed: Long

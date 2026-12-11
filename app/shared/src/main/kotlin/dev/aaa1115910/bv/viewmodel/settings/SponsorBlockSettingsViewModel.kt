@@ -25,6 +25,10 @@ class SponsorBlockSettingsViewModel : ViewModel() {
     
     // Category colors
     val categoryColors = mutableStateMapOf<String, String>()
+
+    // Custom SponsorBlock servers
+    var customServers by mutableStateOf("")
+        private set
     
     init {
         // Automatically load settings when ViewModel is created
@@ -36,6 +40,9 @@ class SponsorBlockSettingsViewModel : ViewModel() {
         
         // Load enabled state
         enabled = Prefs.enableSponsorBlock
+
+        // Load custom servers
+        customServers = Prefs.sponsorBlockCustomServers
         
         // Load category actions
         categoryActions.clear()
@@ -72,12 +79,21 @@ class SponsorBlockSettingsViewModel : ViewModel() {
         logger.info { "Set color for category $category: $colorHex" }
     }
 
+    fun setCustomServers(servers: String) {
+        customServers = servers
+        logger.info { "Set custom SponsorBlock servers: $servers" }
+    }
+
     fun saveSettings() {
         logger.info { "Saving SponsorBlock settings" }
         
         // Save enabled state
         Prefs.enableSponsorBlock = enabled
         logger.info { "Saved enableSponsorBlock: $enabled" }
+
+        // Save custom servers
+        Prefs.sponsorBlockCustomServers = customServers
+        logger.info { "Saved sponsorBlockCustomServers: $customServers" }
         
         // Save category actions
         val actionsToSave = mutableMapOf<String, SponsorBlockActionType>()

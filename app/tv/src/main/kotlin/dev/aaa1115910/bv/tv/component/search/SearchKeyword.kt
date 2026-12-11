@@ -18,6 +18,19 @@ import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import coil.size.Size
+import dev.aaa1115910.bv.BVApp
+
+private val searchKeywordImageLoader: ImageLoader by lazy {
+    ImageLoader.Builder(BVApp.context)
+        .components {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                add(ImageDecoderDecoder.Factory())
+            } else {
+                add(GifDecoder.Factory())
+            }
+        }
+        .build()
+}
 
 @Composable
 fun SearchKeyword(
@@ -28,25 +41,20 @@ fun SearchKeyword(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val imageLoader = ImageLoader.Builder(context)
-        .components {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                add(ImageDecoderDecoder.Factory())
-            } else {
-                add(GifDecoder.Factory())
-            }
-        }
-        .build()
-    val painter = rememberAsyncImagePainter(
-        ImageRequest.Builder(context)
-            .data(data = leadingIcon)
-            .size(Size.ORIGINAL)
-            .build(),
-        imageLoader = imageLoader,
-        contentScale = ContentScale.FillHeight
-    )
+    val painter = if (leadingIcon.isNotEmpty()) {
+        rememberAsyncImagePainter(
+            ImageRequest.Builder(context)
+                .data(data = leadingIcon)
+                .size(Size.ORIGINAL)
+                .build(),
+            imageLoader = searchKeywordImageLoader,
+            contentScale = ContentScale.FillHeight
+        )
+    } else {
+        null
+    }
 
-    if (leadingIcon != "" && painter.state is AsyncImagePainter.State.Success) {
+    if (painter != null && painter.state is AsyncImagePainter.State.Success) {
         DenseListItem(
             modifier = modifier,
             selected = false,

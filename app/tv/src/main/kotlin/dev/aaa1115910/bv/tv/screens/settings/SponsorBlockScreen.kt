@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,14 +41,17 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Button
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import dev.aaa1115910.bv.R
 import dev.aaa1115910.bv.player.entity.sponsorblock.SponsorBlockActionType
 import dev.aaa1115910.bv.player.entity.sponsorblock.SponsorBlockCategories
 import dev.aaa1115910.bv.player.entity.sponsorblock.SponsorBlockColors
+import dev.aaa1115910.bv.tv.component.TvAlertDialog
 import dev.aaa1115910.bv.tv.component.settings.SettingsMenuSelectItem
 import dev.aaa1115910.bv.ui.theme.BVTheme
 import dev.aaa1115910.bv.util.stringResId
@@ -60,6 +64,7 @@ fun SponsorBlockScreen(
     viewModel: SponsorBlockSettingsViewModel = koinViewModel()
 ) {
     var currentCategory by remember { mutableStateOf("") }
+    var showCustomServersDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.loadSettings()
@@ -71,6 +76,7 @@ fun SponsorBlockScreen(
         categoryActions = viewModel.categoryActions,
         categoryColors = viewModel.categoryColors,
         currentCategory = currentCategory,
+        customServers = viewModel.customServers,
         onCategoryChange = { currentCategory = it },
         onCategoryActionChange = { category, action ->
             viewModel.setActionForCategory(category, action)
@@ -79,6 +85,18 @@ fun SponsorBlockScreen(
         onEnabledChange = {
             viewModel.setEnableSponsorBlock(it)
             viewModel.saveSettings()
+        },
+        onCustomServersClick = { showCustomServersDialog = true }
+    )
+
+    SponsorBlockCustomServersDialog(
+        show = showCustomServersDialog,
+        servers = viewModel.customServers,
+        onDismiss = { showCustomServersDialog = false },
+        onConfirm = {
+            viewModel.setCustomServers(it)
+            viewModel.saveSettings()
+            showCustomServersDialog = false
         }
     )
 }
@@ -90,9 +108,11 @@ private fun SponsorBlockContent(
     categoryActions: Map<String, SponsorBlockActionType>,
     categoryColors: Map<String, String>,
     currentCategory: String,
+    customServers: String,
     onCategoryChange: (String) -> Unit,
     onCategoryActionChange: (String, SponsorBlockActionType) -> Unit,
-    onEnabledChange: (Boolean) -> Unit
+    onEnabledChange: (Boolean) -> Unit,
+    onCustomServersClick: () -> Unit
 ) {
     val categoryFocusRequester = remember { FocusRequester() }
 
@@ -142,6 +162,25 @@ private fun SponsorBlockContent(
                             Switch(
                                 checked = enabled,
                                 onCheckedChange = onEnabledChange
+                            )
+                        }
+                    )
+                }
+                item {
+                    ListItem(
+                        modifier = Modifier.onFocusChanged {
+                            if (it.hasFocus) onCategoryChange("")
+                        },
+                        selected = false,
+                        onClick = onCustomServersClick,
+                        headlineContent = { Text(text = "自定义 SponsorBlock 服务器") },
+                        supportingContent = {
+                            Text(
+                                text = if (customServers.isBlank()) {
+                                    "留空使用内置服务器列表"
+                                } else {
+                                    customServers
+                                }
                             )
                         }
                     )
@@ -260,6 +299,51 @@ private fun SponsorBlockCategoryItem(
 
 
 @Composable
+private fun SponsorBlockCustomServersDialog(
+    show: Boolean,
+    servers: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var serversString by remember(show) { mutableStateOf(servers) }
+
+    if (show) {
+        TvAlertDialog(
+            title = { Text(text = "自定义 SponsorBlock 服务器") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = serversString,
+                        onValueChange = { serversString = it },
+                        minLines = 4,
+                        maxLines = 8,
+                        shape = MaterialTheme.shapes.medium,
+                        placeholder = { Text(text = "https://example.com") }
+                    )
+                    Text(
+                        text = "留空使用内置服务器列表，多行输入时每行一个服务器地址",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            onDismissRequest = onDismiss,
+            confirmButton = {
+                Button(onClick = { onConfirm(serversString.trim()) }) {
+                    Text(text = stringResource(id = R.string.common_confirm))
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = onDismiss) {
+                    Text(text = stringResource(id = R.string.common_cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
 private fun SponsorBlockTip(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
@@ -306,9 +390,11 @@ private fun SponsorBlockContentPreview(
                 "outro" to "#0000FF"
             ),
             currentCategory = category,
+            customServers = "",
             onCategoryChange = {},
             onCategoryActionChange = { _, _ -> },
-            onEnabledChange = {}
+            onEnabledChange = {},
+            onCustomServersClick = {}
         )
     }
 }

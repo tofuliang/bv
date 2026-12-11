@@ -9,7 +9,19 @@ import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
 object OkHttpUtil {
+    @Volatile
+    private var sharedClient: OkHttpClient? = null
+
     fun generateCustomSslOkHttpClient(context: Context): OkHttpClient {
+        sharedClient?.let { return it }
+        return synchronized(this) {
+            sharedClient ?: buildCustomSslOkHttpClient(context.applicationContext).also {
+                sharedClient = it
+            }
+        }
+    }
+
+    private fun buildCustomSslOkHttpClient(context: Context): OkHttpClient {
         val certificateFactory = CertificateFactory.getInstance("X.509")
         val customCaMap = mapOf(
             "custom:r5" to "GlobalSign ECC Root CA R5.crt"
@@ -26,9 +38,10 @@ object OkHttpUtil {
                 setCertificateEntry(it, systemKeyStore.getCertificate(it))
             }
             customCaMap.forEach { (alias, caFilename) ->
-                val certificateInputStream = context.assets.open(caFilename)
-                val certificate = certificateFactory.generateCertificate(certificateInputStream)
-                setCertificateEntry(alias, certificate)
+                context.assets.open(caFilename).use { certificateInputStream ->
+                    val certificate = certificateFactory.generateCertificate(certificateInputStream)
+                    setCertificateEntry(alias, certificate)
+                }
             }
         }
 

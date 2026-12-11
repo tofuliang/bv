@@ -16,7 +16,10 @@ import dev.aaa1115910.bv.util.fInfo
 import dev.aaa1115910.bv.util.swapListWithMainContext
 import dev.aaa1115910.bv.util.toast
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.annotation.KoinViewModel
@@ -34,6 +37,7 @@ class SearchInputViewModel(
     val suggests = mutableStateListOf<String>()
     val searchHistories = mutableStateListOf<SearchHistoryDB>()
     val matchedSearchHistories = mutableStateListOf<SearchHistoryDB>()
+    private var suggestJob: Job? = null
 
     init {
         updateHotwords()
@@ -60,20 +64,27 @@ class SearchInputViewModel(
     }
 
     fun updateSuggests() {
-        logger.fInfo { "Update search suggests with '$keyword'" }
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
+        val query = keyword
+        logger.fInfo { "Update search suggests with '$query'" }
+        suggestJob?.cancel()
+        suggestJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(250)
+            try {
                 val keywordSuggest = searchRepository.getSearchSuggest(
-                    keyword = keyword,
+                    keyword = query,
                     preferApiType = Prefs.apiType
                 )
                 logger.debug { "Find suggests: $keywordSuggest" }
-                suggests.swapListWithMainContext(keywordSuggest)
-            }.onFailure {
                 withContext(Dispatchers.Main) {
-                    "bilibili 搜索建议加载失败".toast(BVApp.context)
+                    if (keyword == query) suggests.swapListWithMainContext(keywordSuggest)
                 }
-                logger.info { it.stackTraceToString() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (keyword == query) "bilibili 搜索建议加载失败".toast(BVApp.context)
+                }
+                logger.info { e.stackTraceToString() }
             }
         }
         updateMatchedSearchHistories()

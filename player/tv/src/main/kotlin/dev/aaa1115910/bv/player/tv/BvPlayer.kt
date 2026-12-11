@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -71,6 +72,7 @@ import dev.aaa1115910.bv.util.ifElse
 import dev.aaa1115910.bv.util.timeTask
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
@@ -355,12 +357,11 @@ fun BvPlayer(
         }
     }
 
-    DisposableEffect(Unit) {
-        val updateSeekTimer = timeTask(0, 100, "updateSeekTimer", false) {
-            scope.launch { updateSeek() }
-        }
-        onDispose {
-            updateSeekTimer.cancel()
+    val latestUpdateSeek by rememberUpdatedState(updateSeek)
+    LaunchedEffect(Unit) {
+        while (true) {
+            latestUpdateSeek()
+            delay(100)
         }
     }
 
