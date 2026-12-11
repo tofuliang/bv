@@ -94,7 +94,7 @@ fun SponsorBlockScreen(
         servers = viewModel.customServers,
         onDismiss = { showCustomServersDialog = false },
         onConfirm = {
-            viewModel.setCustomServers(it)
+            viewModel.updateCustomServers(it)
             viewModel.saveSettings()
             showCustomServersDialog = false
         }

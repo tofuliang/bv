@@ -79,7 +79,7 @@ class SponsorBlockSettingsViewModel : ViewModel() {
         logger.info { "Set color for category $category: $colorHex" }
     }
 
-    fun setCustomServers(servers: String) {
+    fun updateCustomServers(servers: String) {
         customServers = servers
         logger.info { "Set custom SponsorBlock servers: $servers" }
     }
